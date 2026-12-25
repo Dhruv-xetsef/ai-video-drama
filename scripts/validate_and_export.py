@@ -138,6 +138,12 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
     return errors, warnings, rows
 
 
+def _escape_md_table_cell(value: object) -> str:
+    text = str(value).replace("\r\n", "\n").replace("\r", "\n")
+    parts = [part.strip() for part in text.split("\n") if part.strip()]
+    return " / ".join(parts).replace("|", "\\|")
+
+
 def render_storyboard_md(data: dict) -> str:
     vcfg = data["video_config"]
     fps = vcfg.get("fps", 24)
@@ -160,7 +166,12 @@ def render_storyboard_md(data: dict) -> str:
         mode = "I2VA(尾帧衔接)" if s.get("use_prev_last_frame") else ("I2VA(指定首图)" if s.get("init_image") else "T2VA(新场开镜)")
         sp = ",".join(sorted(set(SPEAKER_PATTERN.findall(s.get("prompt", ""))))) or "-"
         dlg = s.get("dialogue_zh") or " / ".join(DIALOGUE_PATTERN.findall(s.get("prompt", ""))) or "（无台词）"
-        lines.append(f"| `{s['id']}` | {s['title']} | `{s.get('scene_id', '-')}` | {mode} | `{s['seed']}` | {sp} | {dlg} |")
+        lines.append(
+            f"| `{_escape_md_table_cell(s['id'])}` | {_escape_md_table_cell(s['title'])} | "
+            f"`{_escape_md_table_cell(s.get('scene_id', '-'))}` | {mode} | "
+            f"`{_escape_md_table_cell(s['seed'])}` | {_escape_md_table_cell(sp)} | "
+            f"{_escape_md_table_cell(dlg)} |"
+        )
 
     lines.extend(["", "---", ""])
 
