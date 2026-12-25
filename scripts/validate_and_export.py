@@ -141,7 +141,9 @@ def validate_project(data: dict) -> tuple[list[str], list[str], list[dict]]:
 def _escape_md_table_cell(value: object) -> str:
     text = str(value).replace("\r\n", "\n").replace("\r", "\n")
     parts = [part.strip() for part in text.split("\n") if part.strip()]
-    return " / ".join(parts).replace("|", "\\|")
+    joined = " / ".join(parts)
+    # Double any backslashes immediately before '|' so GFM keeps the pipe escaped.
+    return re.sub(r"(\\*)\|", lambda m: m.group(1) * 2 + r"\|", joined)
 
 
 def render_storyboard_md(data: dict) -> str:

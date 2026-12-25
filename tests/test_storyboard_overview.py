@@ -10,10 +10,25 @@ from validate_and_export import render_storyboard_md  # noqa: E402
 
 
 def _split_md_row(row: str) -> list[str]:
-    """Split a GFM table row on unescaped pipe characters."""
+    """Split a GFM table row on pipes preceded by an even number of backslashes."""
     assert row.startswith("|") and row.endswith("|"), f"Not a table row: {row!r}"
     inner = row[1:-1]
-    return re.split(r"(?<!\\)\|", inner)
+    cells: list[str] = []
+    start = 0
+    for i, ch in enumerate(inner):
+        if ch != "|":
+            continue
+        backslashes = len(inner[:i]) - len(inner[:i].rstrip("\\"))
+        if backslashes % 2 == 0:
+            cells.append(inner[start:i])
+            start = i + 1
+    cells.append(inner[start:])
+    return cells
+
+
+def _unescape_gfm_cell(cell: str) -> str:
+    """Undo GFM table-cell pipe escaping (pairs of backslashes before '|' and '\\|')."""
+    return re.sub(r"(\\*)\|", lambda m: m.group(1)[: len(m.group(1)) // 2] + "|", cell.strip())
 
 
 def _extract_overview_rows(md: str) -> list[str]:
@@ -79,7 +94,25 @@ class StoryboardOverviewTableTests(unittest.TestCase):
         cells = _split_md_row(rows[0])
         self.assertEqual(len(cells), 7)
         self.assertEqual(cells[1].strip(), r"甲 \| 乙")
+        self.assertEqual(_unescape_gfm_cell(cells[1]), "甲 | 乙")
         self.assertIn("## E01S01｜甲 | 乙", md)
+
+    def test_backslash_escaped_pipes_keep_seven_columns_and_text(self) -> None:
+        for title, expected_raw in (
+            (r"a\|b", r"a\\\|b"),
+            (r"a\\|b", r"a\\\\\|b"),
+        ):
+            with self.subTest(title=title):
+                md = render_storyboard_md(
+                    _make_project([_make_shot("E01S01", title, "integrated_multimodal_description:\n[Shot 1]")])
+                )
+                rows = _extract_overview_rows(md)
+                self.assertEqual(len(rows), 1)
+                cells = _split_md_row(rows[0])
+                self.assertEqual(len(cells), 7)
+                self.assertEqual(cells[1].strip(), expected_raw)
+                self.assertEqual(_unescape_gfm_cell(cells[1]), title)
+                self.assertIn(f"## E01S01｜{title}", md)
 
     def test_multiline_explicit_dialogue_stays_on_one_row_and_preserves_detail(self) -> None:
         dialogue = "第一行\n第二行\r\n第三行"
