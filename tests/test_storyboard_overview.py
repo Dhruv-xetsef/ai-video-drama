@@ -1,3 +1,4 @@
+import html
 import re
 import sys
 import unittest
@@ -29,6 +30,17 @@ def _split_md_row(row: str) -> list[str]:
 def _unescape_gfm_cell(cell: str) -> str:
     """Undo GFM table-cell pipe escaping (pairs of backslashes before '|' and '\\|')."""
     return re.sub(r"(\\*)\|", lambda m: m.group(1)[: len(m.group(1)) // 2] + "|", cell.strip())
+
+
+def _render_gfm_code_cell(cell: str) -> str:
+    """Render the text content of a GFM table cell formatted with backticks or <code>."""
+    stripped = cell.strip()
+    if stripped.startswith("<code>") and stripped.endswith("</code>"):
+        return html.unescape(stripped[len("<code>") : -len("</code>")])
+    if stripped.startswith("`") and stripped.endswith("`"):
+        # Inside GFM table code spans, table parsing only unescapes '\|' -> '|'.
+        return stripped[1:-1].replace(r"\|", "|")
+    return _unescape_gfm_cell(stripped)
 
 
 def _extract_overview_rows(md: str) -> list[str]:
@@ -137,6 +149,25 @@ class StoryboardOverviewTableTests(unittest.TestCase):
         self.assertEqual(len(cells), 7)
         self.assertEqual(cells[6].strip(), "你好 / 世界")
         self.assertIn(prompt, md)
+
+    def test_code_cells_preserve_pipes_and_backslashes(self) -> None:
+        for identifier, expected_cell in (
+            ("a|b", r"`a\|b`"),
+            (r"a\|b", "<code>a&#92;&#124;b</code>"),
+            (r"a\\|b", "<code>a&#92;&#92;&#124;b</code>"),
+        ):
+            with self.subTest(identifier=identifier):
+                shot = _make_shot(identifier, "普通标题", "integrated_multimodal_description:\n[Shot 1]")
+                shot["scene_id"] = identifier
+                md = render_storyboard_md(_make_project([shot]))
+                rows = _extract_overview_rows(md)
+                self.assertEqual(len(rows), 1)
+                cells = _split_md_row(rows[0])
+                self.assertEqual(len(cells), 7)
+                self.assertEqual(cells[0].strip(), expected_cell)
+                self.assertEqual(cells[2].strip(), expected_cell)
+                self.assertEqual(_render_gfm_code_cell(cells[0]), identifier)
+                self.assertEqual(_render_gfm_code_cell(cells[2]), identifier)
 
 
 if __name__ == "__main__":
